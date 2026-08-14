@@ -166,7 +166,7 @@ If flagged, the next user message gets a `QUALITY RETRY` block. The bundled proc
 2. In this folder, copy `.env.example` to `.env` and put:
 
 ```env
-GITHUB_TOKEN=ghp_or_fine_grained_token_here
+GITHUB_TOKEN=paste-your-token-here
 GITHUB_USERNAME=chchchadzilla
 GITHUB_REPO=before-anything-else
 ```
