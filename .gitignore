@@ -1,0 +1,29 @@
+# .env — secrets only. Never commit.
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Hermes runtime state (lives under $HERMES_HOME, but just in case)
+decisions.jsonl
+pending_retry.json
+state/
+*.log
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Packaging junk
+dist/
+build/

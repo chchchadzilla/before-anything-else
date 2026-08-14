@@ -1,0 +1,12 @@
+name: before-anything-else
+version: "0.1.0"
+description: "Inject skill routing on every turn via pre_llm_call. Not a webhook."
+author: Chad Keith (chchchadzilla)
+license: MIT
+homepage: https://github.com/chchchadzilla/before-anything-else
+hooks:
+  - pre_llm_call
+  - post_llm_call
+provides_hooks:
+  - pre_llm_call
+  - post_llm_call
