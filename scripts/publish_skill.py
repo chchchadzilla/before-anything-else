@@ -79,8 +79,10 @@ def main() -> int:
     validate_skill(skill_dir)
 
     token = os.environ.get("GITHUB_TOKEN", "").strip()
-    user = os.environ.get("GITHUB_USERNAME", "chchchadzilla").strip()
+    user = os.environ.get("GITHUB_USERNAME", "").strip()
     repo = os.environ.get("GITHUB_REPO", "before-anything-else").strip()
+    if not user:
+        raise SystemExit("GITHUB_USERNAME is required (repo .env or process env)")
 
     if not token and not args.dry_run:
         print(

@@ -13,27 +13,29 @@
   <img alt="Tests" src="https://img.shields.io/badge/tests-unittest-2ea44f?style=flat-square">
 </p>
 
-A Hermes **plugin** that runs on **every user turn**, before the model picks tools.
+Hermes plugin that runs on every user turn, before the model picks tools.
 
-It reads the prompt, scores it against every installed skill and user-facing plugin, and injects a short mandatory brief:
+It scores the prompt against installed skills and user-facing plugins, then injects a short mandatory brief:
 
-- load these skills with `skill_view` *now*
-- or, if nothing good exists / the last reply was below bar, author a better skill, retry, and compare
+- load these skills with `skill_view` now
+- or, if nothing fits / the last reply was below bar, author a better skill, retry, and compare
 
-It is **not** a Hermes inbound webhook. Those start a brand-new agent run when GitHub/Stripe/CI POST in. They cannot intercept the chat you are already having. The thing that actually fires first on every turn is `pre_llm_call`.
+This is not a Hermes inbound webhook. Webhooks start a new agent run when an external service POSTs in. They do not intercept an existing chat. The intercept that fires first on every turn is `pre_llm_call`.
+
+Authored by Chad Keith.
 
 ## Why a plugin and not a skill
 
-Skills only run if the model bothers to load them. You asked for something that fires whether the model feels like it or not. Hermes official skill rules also reject “router / hub” skills. A plugin hook is the supported primitive.
+Skills run only if the model loads them. Official Hermes skill rules also reject router / hub skills. A plugin hook is the supported primitive that fires whether the model feels like it or not.
 
 ```
-you type
+user message
    │
    ▼
 pre_llm_call  ← this plugin (automatic)
    │  injects a BEFORE-ANYTHING-ELSE block into the user message
    ▼
-model starts the tool loop  (system prompt unchanged, cache stays intact)
+model starts the tool loop  (system prompt unchanged, prompt cache intact)
    │
    ▼
 post_llm_call  ← quality sniff
@@ -42,76 +44,69 @@ post_llm_call  ← quality sniff
 done
 ```
 
-`post_llm_call` **cannot rewrite the same turn**. Hermes ignores its return value. A second `hermes chat` spawned from the hook would recurse and burn money. So a below-bar reply writes `pending_retry.json`; the *next* turn injects the author/retry/compare procedure.
+`post_llm_call` cannot rewrite the same turn. Hermes ignores its return value. A second `hermes chat` spawned from the hook would recurse. A below-bar reply writes `pending_retry.json`; the next turn injects the author / retry / compare procedure.
 
-## What you need
+## Requirements
 
-- Hermes Agent already installed (`hermes` on PATH)
-- Python 3.11+ (Hermes brings this)
+- Hermes Agent (`hermes` on PATH)
+- Python 3.11+ (bundled with Hermes)
 - Windows, macOS, or Linux
-- Optional later: a GitHub token, for publishing
+- Optional: a GitHub token, only if publishing skills
 
-## Install on this machine (already done if I set it up)
+## Install
 
-Workspace:
+From GitHub:
 
-```text
-C:\Users\chadp\before-anything-else
+```bash
+hermes plugins install https://github.com/chchchadzilla/before-anything-else --enable
 ```
 
-That folder is junctioned to:
+Or clone and link:
 
-```text
-%LOCALAPPDATA%\hermes\plugins\before-anything-else
+```bash
+git clone https://github.com/chchchadzilla/before-anything-else.git
 ```
 
-Enable it (one time):
+Windows (Command Prompt or PowerShell):
+
+```bat
+mklink /J "%LOCALAPPDATA%\hermes\plugins\before-anything-else" "C:\path\to\before-anything-else"
+```
+
+macOS / Linux:
+
+```bash
+mkdir -p "${HERMES_HOME:-$HOME/.hermes}/plugins"
+ln -s /path/to/before-anything-else "${HERMES_HOME:-$HOME/.hermes}/plugins/before-anything-else"
+```
+
+Then:
 
 ```bash
 hermes plugins enable before-anything-else
-```
-
-Confirm:
-
-```bash
 hermes plugins list
 hermes plugins doctor before-anything-else
 ```
 
-**Restart Hermes** (quit this CLI session and open a new one). Plugins load at process start. The current chat will not pick it up mid-session.
+Restart Hermes. Plugins load at process start.
 
-Then type anything. If it is a real task, the model should `skill_view` matched skills before other tools. Check the last decision in-session:
+## Usage
+
+After a restart, every real task should `skill_view` matched skills before other tools. Greetings and slash commands inject nothing.
+
+In-session dump of the last routing decision:
 
 ```text
 /bae
 ```
 
-Logs live at:
+Decision log (created at runtime, not part of the repo):
 
 ```text
-%LOCALAPPDATA%\hermes\before-anything-else\decisions.jsonl
+$HERMES_HOME/before-anything-else/decisions.jsonl
 ```
 
-## Fresh install on another machine
-
-```bash
-git clone https://github.com/chchchadzilla/before-anything-else.git
-# Windows junction (run from an elevated-enough shell if needed):
-#   mklink /J "%LOCALAPPDATA%\hermes\plugins\before-anything-else" "C:\path\to\before-anything-else"
-# macOS / Linux:
-#   ln -s /path/to/before-anything-else ~/.hermes/plugins/before-anything-else
-
-hermes plugins enable before-anything-else
-# restart hermes
-```
-
-After the GitHub repo exists you can also:
-
-```bash
-hermes plugins install chchchadzilla/before-anything-else --enable
-```
-
-(`hermes plugins install` wants a git URL / owner/repo, not a random local folder.)
+On Windows without `HERMES_HOME`, that is `%LOCALAPPDATA%\hermes\before-anything-else\decisions.jsonl`.
 
 ## Repo layout
 
@@ -124,7 +119,7 @@ before-anything-else/
 ├── state.py                            # decision log + pending retry file
 ├── skills/before-anything-else/SKILL.md
 ├── authored-skills/                    # skills created by the retry loop land here
-├── scripts/publish_skill.py            # GitHub + hermes skills publish
+├── scripts/publish_skill.py            # git push + hermes skills publish
 ├── tests/test_router.py
 ├── assets/banner.png
 ├── .env.example                        # copy to .env — never commit .env
@@ -133,22 +128,20 @@ before-anything-else/
 └── README.md
 ```
 
-## Matcher (what “checks all the skills” actually means)
+## Matcher
 
 On every turn the hook walks:
 
 - `$HERMES_HOME/skills/**/SKILL.md`
 - this repo’s `skills/` and `authored-skills/`
 - bundled `hermes-agent/skills` and `optional-skills` if that checkout exists
-- user-facing `plugin.yaml` files (skips platform/image/video/memory backends)
+- user-facing `plugin.yaml` files (skips platform / image / video / memory backends)
 
-It tokenizes your prompt, scores name / description / tags, and keeps the top hits above `BAE_MIN_SCORE` (default `2.5`), capped at `BAE_MAX_SKILLS` (default `5`).
+It tokenizes the prompt, scores name / description / tags, and keeps the top hits above `BAE_MIN_SCORE` (default `2.5`), capped at `BAE_MAX_SKILLS` (default `5`).
 
-It does **not** call an LLM inside the hook. An extra model call on every message would add latency, cost, and a re-entry risk. The official skill index is already in the system prompt; this hook’s job is to *force the load*, not re-discover the universe.
+It does not call an LLM inside the hook. An extra model call on every message would add latency, cost, and a re-entry risk. The official skill index is already in the system prompt; this hook forces the load.
 
-Greetings and slash commands are logged but inject nothing, so “hey” does not burn tokens.
-
-A task with no decent match sets `GAP`. A match whose description is a stub can also set `GAP` (“meh, write a better one”).
+A task with no decent match sets `GAP`. A match whose description is a stub can also set `GAP`.
 
 ## Quality retry
 
@@ -158,32 +151,30 @@ A task with no decent match sets `GAP`. A match whose description is a stub can 
 - an action request with a tiny final answer
 - a “write a skill” request with no fenced content
 
-If flagged, the next user message gets a `QUALITY RETRY` block. The bundled procedure skill (`plugin:before-anything-else`) says: author with `skill_manage`, copy into `authored-skills/`, redo the task, compare, then publish if a token exists.
+If flagged, the next user message gets a `QUALITY RETRY` block. The bundled procedure skill (`plugin:before-anything-else`) says: author with `skill_manage`, copy into `authored-skills/`, redo the task, compare, then publish if credentials exist.
 
-## GitHub + Hermes publish
+## Publishing skills
 
-1. Create the empty repo `chchchadzilla/before-anything-else` on GitHub (no README, or you’ll rebase).
-2. In this folder, copy `.env.example` to `.env` and put:
+1. Copy `.env.example` to `.env` in the repo root (gitignored).
 
 ```env
-GITHUB_TOKEN=paste-your-token-here
-GITHUB_USERNAME=chchchadzilla
+GITHUB_TOKEN=
+GITHUB_USERNAME=your-github-username
 GITHUB_REPO=before-anything-else
 ```
 
 Token scopes: `repo` (classic) or Contents + Metadata on that repo (fine-grained).
 
-3. First push of *this* plugin:
+2. First push of this plugin, from the clone:
 
 ```bash
-cd C:\Users\chadp\before-anything-else
-git remote add origin https://github.com/chchchadzilla/before-anything-else.git
+git remote add origin https://github.com/<owner>/before-anything-else.git
 git push -u origin HEAD
 ```
 
-Or, if you prefer SSH: `git@github.com:chchchadzilla/before-anything-else.git`.
+SSH equivalent: `git@github.com:<owner>/before-anything-else.git`.
 
-4. Later, when the retry loop authors a new skill:
+3. When the retry loop authors a new skill:
 
 ```bash
 python scripts/publish_skill.py authored-skills/<name>
@@ -193,13 +184,13 @@ That script:
 
 - refuses to run without `SKILL.md` frontmatter
 - copies the skill into `authored-skills/`
-- commits and pushes this repo (so GitHub has it)
+- commits and pushes this repo
 - runs `hermes skills publish <path> --to github`
 - runs `hermes skills publish <path> --to clawhub`
 
 `--dry-run` prints the commands and writes nothing.
 
-`.env` is gitignored. If you ever paste a token into chat, rotate it.
+`.env` is gitignored. If a token is ever pasted into chat, rotate it.
 
 ## Tests
 
@@ -209,34 +200,32 @@ python -m unittest tests/test_router.py -v
 
 No network. No Hermes process.
 
-## Config knobs
+## Config
 
-Set in this repo’s `.env` or in `%LOCALAPPDATA%\hermes\.env`:
+Set in the repo `.env` or in `$HERMES_HOME/.env`:
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `BAE_MAX_SKILLS` | `5` | Max skills listed in the injection |
 | `BAE_MIN_SCORE` | `2.5` | Minimum lexical score to mention a skill |
 | `GITHUB_TOKEN` | unset | Publish only |
-| `GITHUB_USERNAME` | `chchchadzilla` | Publish only |
+| `GITHUB_USERNAME` | unset | Publish only |
 | `GITHUB_REPO` | `before-anything-else` | Publish only |
 
 ## Slash command
 
 `/bae` — last routing decision (matches, gap, catalog size).
 
-## What this will not do
+## Limits
 
-- Change Hermes’s system prompt (that would bust the prompt cache)
-- Auto-spawn a second agent mid-hook
-- Guarantee the model obeys the injection (it usually does; it is still a model)
-- Replace your judgment on whether a new skill should exist
-- Read or upload `.env`
-
-## Banner
-
-`assets/banner.png` was generated through the image backend attached to this Hermes session (FAL FLUX). Swap the file anytime; the README points at that path.
+- Does not change Hermes’s system prompt (that would bust the prompt cache)
+- Does not spawn a second agent mid-hook
+- Does not guarantee the model obeys the injection
+- Does not replace judgment on whether a new skill should exist
+- Does not read or upload `.env`
 
 ## License
 
 MIT. See `LICENSE`.
+
+Authored by Chad Keith.

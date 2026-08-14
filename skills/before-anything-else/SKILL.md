@@ -2,7 +2,7 @@
 name: before-anything-else
 description: Author a better skill, retry, and compare outputs.
 version: 0.1.0
-author: Chad Keith (chchchadzilla), Hermes Agent
+author: Chad Keith
 license: MIT
 platforms: [linux, macos, windows]
 metadata:
